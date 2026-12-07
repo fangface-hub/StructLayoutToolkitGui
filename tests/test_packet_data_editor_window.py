@@ -1340,7 +1340,7 @@ def test_export_payload_list_checks_prerequisites_and_cancel(
         "Export Error",
     ]
 
-    editor.payload_struct_defs = [object()]
+    editor.payload_struct_defs = [_payload_definition()]
     monkeypatch.setattr(
         packet_editor_module.filedialog, "askdirectory",
         lambda **_kwargs: "",
@@ -1403,12 +1403,45 @@ def test_export_payload_list_writes_sanitized_csv_files(
     )]
 
 
+def _payload_definition(name="Packet"):
+    """Create a payload definition-shaped object for export tests."""
+    return types.SimpleNamespace(
+        struct_layout=types.SimpleNamespace(struct_def_name=name))
+
+
+def test_export_payload_list_confirms_overwrite(monkeypatch, tmp_path):
+    """Existing CSV files are only overwritten after confirmation."""
+    editor = object.__new__(PacketDataEditorWindow)
+    editor.document = object()
+    editor.data_dir = tmp_path
+    editor.payload_struct_defs = [_payload_definition()]
+    (tmp_path / "01_Packet.csv").write_text("old", encoding="utf-8")
+    monkeypatch.setattr(packet_editor_module.filedialog, "askdirectory",
+                        lambda **_kwargs: str(tmp_path))
+    monkeypatch.setattr(
+        packet_editor_module, "import_module",
+        lambda _name: types.SimpleNamespace(
+            PayloadListViewWindow=types.SimpleNamespace(PACKET_COLUMNS=()),
+            collect_payload_rows=lambda *_args: (["f"], [(1,)]),
+        ))
+    monkeypatch.setattr(packet_editor_module.messagebox, "showinfo",
+                        lambda *_args, **_kwargs: None)
+    answers = [False, True]
+    monkeypatch.setattr(packet_editor_module.messagebox, "askyesno",
+                        lambda *_args, **_kwargs: answers.pop(0))
+
+    editor._export_payload_list()
+    assert (tmp_path / "01_Packet.csv").read_text(encoding="utf-8") == "old"
+    editor._export_payload_list()
+    assert "f" in (tmp_path / "01_Packet.csv").read_text(encoding="utf-8")
+
+
 def test_export_payload_list_handles_cancel_and_errors(monkeypatch, tmp_path):
     """Canceled row collection stops quietly and export errors are reported."""
     editor = object.__new__(PacketDataEditorWindow)
     editor.document = object()
     editor.data_dir = tmp_path
-    editor.payload_struct_defs = [object()]
+    editor.payload_struct_defs = [_payload_definition()]
     monkeypatch.setattr(
         packet_editor_module.filedialog, "askdirectory",
         lambda **_kwargs: str(tmp_path),

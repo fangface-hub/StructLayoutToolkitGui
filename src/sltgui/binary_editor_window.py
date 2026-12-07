@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 import tkinter as tk
 from importlib import import_module
 from pathlib import Path
@@ -28,6 +29,9 @@ from treeviewex import TreeviewEx
 SAFE_FUNCS.setdefault("InfoSize", InfoSize)
 
 _OperationCanceledError = OperationCanceledError
+
+
+logger = logging.getLogger(__name__)
 
 
 class _NestedTreeviewEx(TreeviewEx):  # pylint: disable=too-many-ancestors
@@ -400,6 +404,7 @@ class BinaryEditorWindow(tk.Toplevel):
         return editor_module
 
     def _settings_file(self) -> Path:
+        """Return the path to the settings file for the binary editor."""
         return self.apl_dir / self.SETTINGS_FILENAME
 
     def _load_dir_setting(self, key: str) -> Path | None:
@@ -443,7 +448,9 @@ class BinaryEditorWindow(tk.Toplevel):
             settings_file.write_text(json.dumps(settings, indent=2),
                                      encoding="utf-8")
         except OSError:
-            pass
+            logger.warning("Could not save settings to %s",
+                           settings_file,
+                           exc_info=True)
 
     def _open_struct_layout(self) -> None:
         path = filedialog.askopenfilename(
@@ -702,6 +709,17 @@ class BinaryEditorWindow(tk.Toplevel):
         self._remember_data_dir(path, self.BIN_DIR_KEY)
         self._write_binary(Path(path))
 
+    @staticmethod
+    def _write_bytes_atomically(path: Path, data: bytes) -> None:
+        """Write via a temporary file so a failure keeps the old file."""
+        temp_path = path.with_name(f"{path.name}.tmp")
+        try:
+            temp_path.write_bytes(data)
+            temp_path.replace(path)
+        except OSError:
+            temp_path.unlink(missing_ok=True)
+            raise
+
     def _write_binary(self, path: Path) -> None:
         try:
             encoded = (self._encode_with_progress(
@@ -710,7 +728,7 @@ class BinaryEditorWindow(tk.Toplevel):
                 bytearray(),
             ) if self.struct_instance is not None else bytearray(
                 self.binary_data))
-            path.write_bytes(bytes(encoded))
+            self._write_bytes_atomically(path, bytes(encoded))
             self.binary_data = bytearray(encoded)
         except _OperationCanceledError:
             return

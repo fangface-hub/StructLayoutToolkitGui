@@ -900,3 +900,63 @@ def test_value_shift_dialog_rejects_negative_amount(monkeypatch):
     assert editor._ask_value_shift() is None
     assert errors[0][0][:2] == ("Invalid Shift",
                                 "Shift value must be non-negative.")
+
+
+def test_new_value_row_id_skips_ids_left_after_removal(monkeypatch):
+    """Row IDs stay unique after a middle row has been removed."""
+    module = _load_enum_editor_module(monkeypatch)
+    editor = object.__new__(module.EnumDefDictEditor)
+    editor.value_tree = _TreeStub({
+        "value-1": ("VALUE_1", "0"),
+        "value-3": ("VALUE_3", "2"),
+    })
+
+    assert editor._new_value_row_id() == (4, "value-4")
+
+
+def test_flush_rejects_duplicate_member_names(monkeypatch):
+    """Duplicate member names are reported instead of silently merged."""
+    module = _load_enum_editor_module(monkeypatch)
+    errors = []
+    monkeypatch.setattr(module.messagebox, "showerror",
+                        lambda *args, **kwargs: errors.append(args))
+    editor = object.__new__(module.EnumDefDictEditor)
+    editor.current_enum_key = "Status"
+    editor.enum_data = {"Status": {"name": "Status", "values": {}}}
+    editor.name_entry = _ValueWidget("Status")
+    editor.description_text = _ValueWidget("")
+    editor.value_tree = _TreeStub({
+        "a": ("OK", "0"),
+        "b": ("OK", "1"),
+    })
+
+    assert editor._flush_current_editor() is False
+    assert "Duplicate" in errors[0][1]
+
+
+def test_rename_keeps_order_and_updates_struct_references(monkeypatch):
+    """Renaming an enum keeps its position and follows struct fields."""
+    module = _load_enum_editor_module(monkeypatch)
+    editor = object.__new__(module.EnumDefDictEditor)
+    editor.enum_data = {"A": {"name": "A"}, "B": {"name": "B"}}
+
+    editor._rename_enum_data("A", "C", {"name": "C"})
+
+    assert list(editor.enum_data) == ["C", "B"]
+    assert editor._renames == (("A", "C"), )
+
+    class _Struct:
+        def to_dict(self):
+            return {"fields": [{"enum_def_name": "A"}]}
+
+        @classmethod
+        def from_dict(cls, data):
+            result = cls()
+            result.data = data
+            return result
+
+    editor.type_dict = types.SimpleNamespace(struct_dict={"S": _Struct()})
+    editor._apply_renames_to_structs()
+
+    assert editor.type_dict.struct_dict["S"].data["fields"][0][
+        "enum_def_name"] == "C"

@@ -142,7 +142,7 @@ def collect_payload_rows(editor, parent: tk.Misc,
     layout = definition.struct_layout
     packets = editor.document.packets
     total = len(packets)
-    plugin_manager = editor._plugin_manager()  # pylint: disable=protected-access
+    plugin_manager = editor.plugin_manager()
     title = f"Decoding packets ({layout.struct_def_name})..."
 
     def work(progress_callback) -> tuple[list[str], list[tuple]]:

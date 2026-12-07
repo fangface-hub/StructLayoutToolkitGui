@@ -213,8 +213,14 @@ class PayloadStructDefEditor(tk.Toplevel):
                                  "Condition is required.",
                                  parent=self)
             return
+        struct_name = self.struct_combo.get()
+        if struct_name not in definition.struct_layout.type_dict.struct_dict:
+            messagebox.showerror("Struct Error",
+                                 "Select a StructDef defined in the layout.",
+                                 parent=self)
+            return
         definition.condition = condition
-        definition.struct_layout.struct_def_name = self.struct_combo.get()
+        definition.struct_layout.struct_def_name = struct_name
         self.updated = True
         self._refresh_tree(self.current_index)
 

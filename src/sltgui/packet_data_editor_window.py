@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 import re
 import tkinter as tk
 from importlib import import_module
@@ -32,6 +33,9 @@ def _to_bytes(data: object) -> bytes:
 def _hex_text(data: object) -> str:
     """Return upper-case space separated hex using C-level conversion."""
     return _to_bytes(data).hex(" ").upper()
+
+
+logger = logging.getLogger(__name__)
 
 
 class _NestedTreeviewEx(TreeviewEx):  # pylint: disable=too-many-ancestors
@@ -102,7 +106,7 @@ class PacketDataEditorWindow(tk.Toplevel):
                 progress_callback=progress_callback,
             ),
         )
-        return self._plugin_manager().apply_decode(instance)
+        return self.plugin_manager().apply_decode(instance)
 
     def __init__(
         self,
@@ -185,15 +189,26 @@ class PacketDataEditorWindow(tk.Toplevel):
         view_module = import_module(module_name)
         headings = [heading for _, heading, _ in
                     view_module.PayloadListViewWindow.PACKET_COLUMNS]
+        targets = []
+        for index, definition in enumerate(self.payload_struct_defs, 1):
+            name = re.sub(r'[\\/:*?"<>|\s]+', "_",
+                          definition.struct_layout.struct_def_name
+                          ).strip("_") or "payload"
+            targets.append(Path(directory) / f"{index:02d}_{name}.csv")
+        existing = [path.name for path in targets if path.exists()]
+        if existing and not messagebox.askyesno(
+                "Overwrite Files",
+                "These files already exist and will be overwritten:\n" +
+                "\n".join(existing),
+                parent=self):
+            return
         written = []
         try:
-            for index, definition in enumerate(self.payload_struct_defs, 1):
+            for definition, path in zip(self.payload_struct_defs,
+                                        targets,
+                                        strict=True):
                 field_names, rows = view_module.collect_payload_rows(
                     self, self, definition)
-                name = re.sub(r'[\\/:*?"<>|\s]+', "_",
-                              definition.struct_layout.struct_def_name
-                              ).strip("_") or "payload"
-                path = Path(directory) / f"{index:02d}_{name}.csv"
                 with path.open("w", newline="", encoding="utf-8") as file:
                     writer = csv.writer(file)
                     writer.writerow([*headings, *field_names])
@@ -351,7 +366,7 @@ class PacketDataEditorWindow(tk.Toplevel):
                 "Decoding and reassembling capture...",
                 lambda progress_callback: CaptureDocument.open(
                     path,
-                    self._plugin_manager().apply_decode,
+                    self.plugin_manager().apply_decode,
                     progress_callback=progress_callback,
                 ),
             )
@@ -419,7 +434,9 @@ class PacketDataEditorWindow(tk.Toplevel):
             settings_file.write_text(json.dumps(settings, indent=2),
                                      encoding="utf-8")
         except OSError:
-            pass
+            logger.warning("Could not save settings to %s",
+                           settings_file,
+                           exc_info=True)
 
     def _open_payload_struct_def_editor(self) -> None:
         """Open the payload structure definition editor."""
@@ -449,7 +466,7 @@ class PacketDataEditorWindow(tk.Toplevel):
         """Handle the event when a packet is selected in the treeview."""
         self._decode_selected_packet()
 
-    def _plugin_manager(self):
+    def plugin_manager(self):
         """Return the plugin manager, or a default if none is available."""
         return getattr(self, "_lua_plugin_manager", NO_LUA_PLUGINS)
 
@@ -534,7 +551,7 @@ class PacketDataEditorWindow(tk.Toplevel):
                 text,
                 self.struct_layout.type_dict,
             )
-            encoded_instance = self._plugin_manager().apply_encode(
+            encoded_instance = self.plugin_manager().apply_encode(
                 updated_instance)
             encoded = encode(self.struct_layout, encoded_instance, bytearray())
             packet.replace_data(self.document.data, encoded)

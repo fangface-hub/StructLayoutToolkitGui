@@ -35,7 +35,7 @@ def _editor(packets):
     return types.SimpleNamespace(
         document=types.SimpleNamespace(packets=packets),
         PROTOCOL_NAMES={17: "UDP"},
-        _plugin_manager=lambda: types.SimpleNamespace(
+        plugin_manager=lambda: types.SimpleNamespace(
             apply_decode=lambda instance: instance),
     )
 

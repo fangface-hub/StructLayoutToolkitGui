@@ -325,9 +325,14 @@ class StructDefDictEditor(tk.Toplevel):
         if not self._flush_current_editor():
             return
 
+        try:
+            new_defs = self._to_struct_def_dict()
+        except (KeyError, TypeError, ValueError) as exc:
+            messagebox.showerror("Validation Error", str(exc))
+            return
         struct_dict = self.type_dict.struct_dict
         struct_dict.clear()
-        struct_dict.update(self._to_struct_def_dict())
+        struct_dict.update(new_defs)
         self.destroy()
 
     def _refresh_enum_combobox_values(self) -> None:
@@ -501,6 +506,12 @@ class StructDefDictEditor(tk.Toplevel):
             except ValueError as exc:
                 messagebox.showerror("Validation Error", str(exc))
                 return False
+            if any(f["name"] == field_dict["name"] for f in fields):
+                messagebox.showerror(
+                    "Validation Error",
+                    f"Duplicate field name '{field_dict['name']}'.",
+                )
+                return False
             fields.append(field_dict)
 
         struct_dict = {
@@ -510,8 +521,7 @@ class StructDefDictEditor(tk.Toplevel):
         }
 
         if new_name != old_key:
-            del self.struct_data[old_key]
-            self.struct_data[new_name] = struct_dict
+            self._rename_struct_data(old_key, new_name, struct_dict)
             self.current_struct_key = new_name
             self._refresh_struct_tree()
             self._select_struct(new_name)
@@ -545,15 +555,43 @@ class StructDefDictEditor(tk.Toplevel):
             )
             return False
 
-        struct_dict = self.struct_data.pop(old_key)
+        struct_dict = self.struct_data[old_key]
         struct_dict["name"] = new_name
         struct_dict["description"] = self.description_text.value
-        self.struct_data[new_name] = struct_dict
+        self._rename_struct_data(old_key, new_name, struct_dict)
+        self._rename_type_in_field_tree(old_key, new_name)
         self.current_struct_key = new_name
         self._refresh_struct_tree()
         self._select_struct_tree_item(new_name)
         self._refresh_type_combobox_values()
         return True
+
+    def _rename_struct_data(self, old_key: str, new_key: str,
+                            struct_dict: dict) -> None:
+        """Rename a struct keeping order and updating field type references."""
+        self.struct_data = {(new_key if key == old_key else key):
+                            (struct_dict if key == old_key else value)
+                            for key, value in self.struct_data.items()}
+        for data in self.struct_data.values():
+            for field_data in data.get("fields", []):
+                if field_data.get("type") == old_key:
+                    field_data["type"] = new_key
+
+    def _rename_type_in_field_tree(self, old_key: str, new_key: str) -> None:
+        """Update the type column of displayed rows after a rename."""
+        for row_id in self.field_tree.get_children():
+            values = list(self.field_tree.item(row_id, "values"))
+            if len(values) > 3 and values[3] == old_key:
+                values[3] = new_key
+                self.field_tree.item(row_id, values=values)
+
+    def _referencing_structs(self, struct_name: str) -> list[str]:
+        """Return other structs with a field whose type is struct_name."""
+        return [
+            key for key, data in self.struct_data.items()
+            if key != struct_name and any(
+                f.get("type") == struct_name for f in data.get("fields", []))
+        ]
 
     def _select_struct_tree_item(self, key: str) -> None:
         """Select a struct tree item without reloading the editor."""
@@ -588,6 +626,14 @@ class StructDefDictEditor(tk.Toplevel):
 
         key = selected[0]
         if key not in self.struct_data:
+            return
+
+        users = self._referencing_structs(key)
+        if users and not messagebox.askyesno(
+                "Struct In Use",
+                f"Struct '{key}' is used by: {', '.join(users)}.\n"
+                "Remove it anyway?",
+                parent=self):
             return
 
         del self.struct_data[key]
@@ -782,6 +828,7 @@ class StructDefDictEditor(tk.Toplevel):
             self.field_tree.item(row_id, values=values)
 
     def _ask_offset_shift(self) -> _OffsetShift | None:
+        """Ask for a signed offset shift, defaulting to the previous end."""
         initial_amount = InfoSize()
         existing = self.field_tree.get_children()
         selected = set(self.field_tree.selection())
@@ -817,6 +864,7 @@ class StructDefDictEditor(tk.Toplevel):
         include_sign: bool,
         initial_amount: InfoSize | None = None,
     ) -> _OffsetShift | None:
+        """Show a byte/bit dialog and return the entered InfoSize."""
         dialog = tk.Toplevel(self)
         dialog.title(title)
         dialog.resizable(False, False)
@@ -899,6 +947,7 @@ class StructDefDictEditor(tk.Toplevel):
 
     @staticmethod
     def _row_offset_to_infosize(value: object) -> InfoSize:
+        """Convert a static offset/size cell to an InfoSize."""
         parsed = StructDefDictEditor._parse_infosize_input(value)
         if isinstance(parsed, InfoSize):
             return parsed
