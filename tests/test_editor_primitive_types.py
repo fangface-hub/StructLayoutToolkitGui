@@ -1197,7 +1197,7 @@ def test_struct_meta_add_and_remove_actions(monkeypatch):
     editor.struct_tree.selected = ["Struct1"]
     editor._remove_struct()
     assert "Struct1" not in editor.struct_data
-    assert ("select", "Taken") in editor.struct_tree.calls
+    assert ("select", "Packet") in editor.struct_tree.calls
     assert len(errors) == 2
 
     editor.struct_data = {"Only": {"name": "Only", "fields": []}}
@@ -1741,3 +1741,23 @@ def test_buttons_are_pack_ordered_above_treeviews():
 
     assert left_buttons_index < struct_tree_index
     assert field_buttons_index < field_tree_index
+
+
+def test_struct_rename_keeps_order_and_updates_type_references(monkeypatch):
+    """Renaming a struct follows field types in all structs and the tree."""
+    editor_module = _load_struct_editor_controller(monkeypatch)
+    editor = object.__new__(editor_module.StructDefDictEditor)
+    editor.struct_data = {
+        "A": {"name": "A", "fields": []},
+        "B": {"name": "B", "fields": [{"type": "A"}, {"type": "int"}]},
+    }
+    editor.field_tree = _TreeStub([("f1", ("x", "0,0", "4,0", "A"))])
+
+    editor._rename_struct_data("A", "C", {"name": "C", "fields": []})
+    editor._rename_type_in_field_tree("A", "C")
+
+    assert list(editor.struct_data) == ["C", "B"]
+    assert editor.struct_data["B"]["fields"][0]["type"] == "C"
+    assert editor.struct_data["B"]["fields"][1]["type"] == "int"
+    assert editor.field_tree.rows["f1"][3] == "C"
+    assert editor._referencing_structs("C") == ["B"]

@@ -22,6 +22,8 @@ class _ValueShift:
 class EnumDefDictEditor(tk.Toplevel):
     """GUI editor for enum definitions in sltcodec type_dict JSON files."""
 
+    _renames: tuple[tuple[str, str], ...] = ()
+
     def __init__(
         self,
         parent: tk.Misc,
@@ -46,6 +48,7 @@ class EnumDefDictEditor(tk.Toplevel):
             for key, enum_def in self.type_dict.enum_dict.items()
         }
         self.current_enum_key: str | None = None
+        self._renames = ()
 
         self._build_ui()
         self._load_type_dict_data()
@@ -186,10 +189,46 @@ class EnumDefDictEditor(tk.Toplevel):
         if not self._flush_current_editor():
             return
 
+        try:
+            new_defs = self._to_enum_def_dict()
+        except (KeyError, TypeError, ValueError) as exc:
+            messagebox.showerror("Validation Error", str(exc))
+            return
         enum_dict = self.type_dict.enum_dict
         enum_dict.clear()
-        enum_dict.update(self._to_enum_def_dict())
+        enum_dict.update(new_defs)
+        self._apply_renames_to_structs()
         self.destroy()
+
+    def _referencing_structs(self, enum_name: str) -> list[str]:
+        """Return struct names whose fields use the given enum."""
+        type_dict = getattr(self, "type_dict", None)
+        struct_dict = getattr(type_dict, "struct_dict", {})
+        return [
+            key for key, struct_def in struct_dict.items()
+            if any(f.enum_def_name == enum_name for f in struct_def.fields)
+        ]
+
+    def _apply_renames_to_structs(self) -> None:
+        """Update struct fields that referenced renamed enums."""
+        if not self._renames:
+            return
+        struct_dict = self.type_dict.struct_dict
+        for key, struct_def in list(struct_dict.items()):
+            data = struct_def.to_dict()
+            changed = False
+            for field_data in data.get("fields", []):
+                for old, new in self._renames:
+                    if field_data.get("enum_def_name") == old:
+                        field_data["enum_def_name"] = new
+                        changed = True
+            if changed:
+                struct_dict[key] = type(struct_def).from_dict(data)
+
+    def _record_rename(self, old: str, new: str) -> None:
+        """Remember a rename so struct references can follow it."""
+        if old != new:
+            self._renames = (*self._renames, (old, new))
 
     def _load_type_dict_data(self) -> None:
         """Populate the editor from the current shared TypeDict."""
@@ -295,10 +334,18 @@ class EnumDefDictEditor(tk.Toplevel):
             row_values = self.value_tree.item(row_id, "values")
             row_map = dict(zip(VALUE_COLUMNS, row_values))
             try:
-                values.update(self._row_map_to_value_dict(row_map))
+                member = self._row_map_to_value_dict(row_map)
             except ValueError as exc:
                 messagebox.showerror("Validation Error", str(exc))
                 return False
+            duplicated = member.keys() & values.keys()
+            if duplicated:
+                messagebox.showerror(
+                    "Validation Error",
+                    f"Duplicate enum member name '{next(iter(duplicated))}'.",
+                )
+                return False
+            values.update(member)
 
         enum_dict = {
             "name": new_name,
@@ -307,8 +354,7 @@ class EnumDefDictEditor(tk.Toplevel):
         }
 
         if new_name != old_key:
-            del self.enum_data[old_key]
-            self.enum_data[new_name] = enum_dict
+            self._rename_enum_data(old_key, new_name, enum_dict)
             self.current_enum_key = new_name
             self._refresh_enum_tree()
             self._select_enum(new_name)
@@ -342,23 +388,22 @@ class EnumDefDictEditor(tk.Toplevel):
             )
             return False
 
-        enum_dict = self.enum_data.pop(old_key)
+        enum_dict = self.enum_data[old_key]
         enum_dict["name"] = new_name
         enum_dict["description"] = self.description_text.value
-        self.enum_data[new_name] = enum_dict
+        self._rename_enum_data(old_key, new_name, enum_dict)
         self.current_enum_key = new_name
         self._refresh_enum_tree()
         self._select_enum(new_name)
         return True
 
-    def _select_enum_tree_item(self, key: str) -> None:
-        """Select an item in the enum_tree by its key.
-        Parameters:
-            key (str): The key of the enum to select.
-        """
-        self.enum_tree.selection_set(key)
-        self.enum_tree.focus(key)
-        self.enum_tree.see(key)
+    def _rename_enum_data(self, old_key: str, new_key: str,
+                          enum_dict: dict) -> None:
+        """Replace old_key with new_key keeping the enum order."""
+        self.enum_data = {(new_key if key == old_key else key):
+                          (enum_dict if key == old_key else value)
+                          for key, value in self.enum_data.items()}
+        self._record_rename(old_key, new_key)
 
     def _add_enum(self) -> None:
         """Add a new enum to the enum_data and refresh the tree."""
@@ -394,6 +439,14 @@ class EnumDefDictEditor(tk.Toplevel):
         if key not in self.enum_data:
             return
 
+        users = self._referencing_structs(key)
+        if users and not messagebox.askyesno(
+                "Enum In Use",
+                f"Enum '{key}' is used by: {', '.join(users)}.\n"
+                "Remove it anyway?",
+                parent=self):
+            return
+
         del self.enum_data[key]
         self.current_enum_key = None
         self._refresh_enum_tree()
@@ -411,7 +464,7 @@ class EnumDefDictEditor(tk.Toplevel):
             return
 
         existing = self.value_tree.get_children()
-        row_index = len(existing) + 1
+        row_index, row_id = self._new_value_row_id()
         try:
             if existing:
                 last_values = self.value_tree.item(existing[-1], "values")
@@ -428,7 +481,7 @@ class EnumDefDictEditor(tk.Toplevel):
         self.value_tree.insert(
             "",
             tk.END,
-            iid=f"value-{row_index}",
+            iid=row_id,
             values=row_values,
         )
 
@@ -467,14 +520,22 @@ class EnumDefDictEditor(tk.Toplevel):
                 messagebox.showerror("Insert Value Error", str(exc))
                 return
 
-        row_index = len(existing) + 1
+        row_index, row_id = self._new_value_row_id()
         row_values = (f"VALUE_{row_index}", str(value))
         self.value_tree.insert(
             "",
             selected_index,
-            iid=f"value-{row_index}",
+            iid=row_id,
             values=row_values,
         )
+
+    def _new_value_row_id(self) -> tuple[int, str]:
+        """Return an index and tree item ID not used by any value row."""
+        existing_ids = set(self.value_tree.get_children())
+        index = len(existing_ids) + 1
+        while f"value-{index}" in existing_ids:
+            index += 1
+        return index, f"value-{index}"
 
     def _read_start_value(self, error_title: str) -> int | None:
         """Read and validate the configured first enum value."""

@@ -252,7 +252,7 @@ def test_add_remove_and_move_update_order(monkeypatch):
 
 
 def test_update_requires_condition_then_updates_definition(monkeypatch):
-    definition = _definition("old", "Old")
+    definition = _definition("old", "Old", ["Old", "New"])
     editor = _controller([definition])
     editor.current_index = 0
     errors = []
@@ -264,6 +264,12 @@ def test_update_requires_condition_then_updates_definition(monkeypatch):
     editor.condition_entry.value = "  "
     editor._update()
     assert errors[0][0][:2] == ("Condition Error", "Condition is required.")
+
+    editor.condition_entry.value = "kind == 2"
+    editor.struct_combo.value = "Missing"
+    editor._update()
+    assert errors[1][0][0] == "Struct Error"
+    assert definition.condition == "old"
 
     editor.condition_entry.value = " kind == 2 "
     editor.struct_combo.value = "New"
