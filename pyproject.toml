@@ -1,16 +1,16 @@
 [project]
 name = "sltgui"
-version = "2.0.1"
+version = "2.0.2"
 description = "GUI for visualizing and inspecting binary structure layouts defined by StructLayoutToolkit. Provides a hierarchical tree view, precise offset/size display, and interactive inspection of parsed struct instances."
 readme = "README_pypi.md"
 requires-python = ">=3.14"
 dependencies = [
-    "sltcalc>=1.2.0",
-    "sltcodec>=2.7.5",
-    "sltcore>=1.7.2",
-    "sltmodel>=1.1.3",
-    "tkinterex>=1.2.1",
-    "treeviewex>=1.2.2",
+    "sltcalc>=1.2.1",
+    "sltcodec>=2.7.6",
+    "sltcore>=1.7.3",
+    "sltmodel>=1.1.4",
+    "tkinterex>=1.2.2",
+    "treeviewex>=1.2.3",
 ]
 
 license = "MIT"
@@ -36,7 +36,7 @@ packages = ["src/sltgui"]
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
-    "pytest-cov>=7.0.0",
+    "pytest-cov>=7.1.0",
 ]
 
 [tool.pytest.ini_options]
