@@ -57,6 +57,23 @@ uv run pytest --cov=sltgui --cov-branch --cov-report=html -q
 
 Open `htmlcov/index.html` in a browser to inspect uncovered lines and branches.
 
+## API Documentation
+
+The [API documentation](https://fangface-hub.github.io/StructLayoutToolkitGui/)
+is generated from the public classes' docstrings with Sphinx and published as
+HTML, with a PDF download available from the page.
+
+Build the documentation locally with `uv`:
+
+```powershell
+uv sync --group docs
+.\docs\build.ps1
+```
+
+On Linux or macOS, run `sh docs/build.sh` instead. The generated HTML and PDF
+are placed in `docs/_build/html/`. PDF generation also requires a LaTeX
+distribution with `latexmk` installed.
+
 ## Source Layout
 
 | Path | Responsibility |
