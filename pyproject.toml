@@ -1,6 +1,6 @@
 [project]
 name = "sltgui"
-version = "2.0.2"
+version = "2.0.3"
 description = "GUI for visualizing and inspecting binary structure layouts defined by StructLayoutToolkit. Provides a hierarchical tree view, precise offset/size display, and interactive inspection of parsed struct instances."
 readme = "README_pypi.md"
 requires-python = ">=3.14"
@@ -22,7 +22,7 @@ keywords = ["struct", "byte", "layout", "serialization", "deserialization"]
 
 [project.urls]
 Homepage = "https://github.com/fangface-hub/StructLayoutToolkitGui"
-Documentation = "https://readthedocs.org"
+Documentation = "https://fangface-hub.github.io/StructLayoutToolkitGui/"
 Repository = "https://github.com/fangface-hub/StructLayoutToolkitGui"
 Issues = "https://github.com/fangface-hub/StructLayoutToolkitGui/issues"
 
@@ -37,6 +37,9 @@ packages = ["src/sltgui"]
 dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+]
+docs = [
+    "sphinx>=8.2.3",
 ]
 
 [tool.pytest.ini_options]
